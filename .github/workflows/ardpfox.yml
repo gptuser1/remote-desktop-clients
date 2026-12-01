@@ -73,6 +73,17 @@ jobs:
           ./download-prebuilt-dependencies.sh
           ./bVNC/prepare_project.sh --skip-build libs "$ANDROID_HOME"
 
+      - name: Patch FreeRDP build script for AGP 9
+        run: |
+          set -euo pipefail
+          FREERDP_GRADLE="remoteClientLib/jni/libs/deps/FreeRDP/client/Android/Studio/freeRDPCore/build.gradle"
+          if [ ! -f "$FREERDP_GRADLE" ]; then
+            echo "FreeRDP build.gradle not found at $FREERDP_GRADLE" >&2
+            exit 1
+          fi
+          sed -i "s/proguard-android\.txt/proguard-android-optimize.txt/g" "$FREERDP_GRADLE"
+          grep -n "getDefaultProguardFile" "$FREERDP_GRADLE"
+
       - name: Build aRDPfox
         run: ./gradlew :aRDP-app:assembleRelease --no-daemon --stacktrace
 
