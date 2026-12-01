@@ -1,20 +1,21 @@
 name: Build aRDPfox APK
 
-# 触发方式：
-#   - 手动：Actions → Build aRDPfox APK → Run workflow（tag 留空则更新 ci-latest）
-#   - 打 tag：git tag v1.0.0 && git push origin v1.0.0（可选，正常不需要）
+# Triggers:
+#   - Manual: Actions -> Build aRDPfox APK -> Run workflow (empty tag updates ci-latest)
+#   - Tag push: git tag v1.0.0 && git push origin v1.0.0 (optional, normally not needed)
 #
-# 产物：
-#   - 默认发布到 ci-latest（prerelease，可反复覆盖）
-#   - Actions run 页面 Artifacts（保留 30 天）
+# Output:
+#   - Published to the ci-latest prerelease by default (overwritten on every run)
+#   - Actions run Artifacts (kept for 30 days)
 #
-# 签名使用仓库内固定的 ci/ci.keystore，保证多次构建签名一致，可直接覆盖安装。
+# Signing uses the fixed ci/ci.keystore in the repo so every build keeps the same
+# signature and can be installed over the previous one.
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "发布 tag；留空则更新 ci-latest，不发布正式版本"
+        description: "Release tag; leave empty to update ci-latest only"
         required: false
         default: ""
   push:
@@ -201,12 +202,12 @@ jobs:
           cat > release-notes.md <<EOF
           aRDPfox automated build.
 
-          - 版本: ${VERSION} (versionCode ${CODE})
-          - 提交: ${GITHUB_SHA}
-          - 签名: 固定 ci/ci.keystore，可直接覆盖安装
+          - Version: ${VERSION} (versionCode ${CODE})
+          - Commit: ${GITHUB_SHA}
+          - Signed with the fixed ci/ci.keystore, so it installs over previous builds
           - SHA-256: \`$(cut -d' ' -f1 "$ASSET.sha256")\`
 
-          下载 APK 后执行 \`adb install -r ${ASSET}\`。
+          Install with: \`adb install -r ${ASSET}\`
           EOF
 
           if gh release view "$TAG" >/dev/null 2>&1; then
