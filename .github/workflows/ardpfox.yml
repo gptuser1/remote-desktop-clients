@@ -1,0 +1,198 @@
+name: Build aRDPfox APK
+
+# 触发方式：
+#   - 手动：Actions → Build aRDPfox APK → Run workflow（tag 留空则更新 ci-latest）
+#   - 打 tag：git tag v1.0.0 && git push origin v1.0.0（可选，正常不需要）
+#
+# 产物：
+#   - 默认发布到 ci-latest（prerelease，可反复覆盖）
+#   - Actions run 页面 Artifacts（保留 30 天）
+#
+# 签名使用仓库内固定的 ci/ci.keystore，保证多次构建签名一致，可直接覆盖安装。
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "发布 tag；留空则更新 ci-latest，不发布正式版本"
+        required: false
+        default: ""
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ardpfox-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build aRDPfox release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install SDK packages
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$(ls -d "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found under $SDK_ROOT" >&2
+            exit 1
+          fi
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;35.0.0" \
+            "build-tools;36.0.0"
+          test -d "$SDK_ROOT/platforms/android-36"
+          test -d "$SDK_ROOT/build-tools/35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Download prebuilt native dependencies
+        run: |
+          ./download-prebuilt-dependencies.sh
+          ./bVNC/prepare_project.sh --skip-build libs "$ANDROID_HOME"
+
+      - name: Build aRDPfox
+        run: ./gradlew :aRDP-app:assembleRelease --no-daemon --stacktrace
+
+      - name: Sign APKs
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          KEYSTORE="$GITHUB_WORKSPACE/ci/ci.keystore"
+          OUT_DIR="aRDP-app/build/outputs/apk/release/signed"
+          SRC_DIR="aRDP-app/build/outputs/apk/release"
+          mkdir -p "$OUT_DIR"
+          shopt -s nullglob
+          for apk in "$SRC_DIR"/*-unsigned.apk; do
+            base="$(basename "$apk")"
+            name="${base%-unsigned.apk}"
+            "$BUILD_TOOLS/zipalign" -p -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks "$KEYSTORE" \
+              --ks-pass pass:android \
+              --key-pass pass:android \
+              --ks-key-alias ardpfox \
+              --out "$OUT_DIR/${name}-signed.apk" \
+              "$RUNNER_TEMP/aligned.apk"
+            echo "Signed: $OUT_DIR/${name}-signed.apk"
+          done
+          UNIVERSAL="$OUT_DIR/app-universal-release-signed.apk"
+          if [ ! -f "$UNIVERSAL" ]; then
+            UNIVERSAL="$(ls "$OUT_DIR"/*universal* 2>/dev/null | head -n 1)"
+          fi
+          test -f "$UNIVERSAL"
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$UNIVERSAL" | tee certs.txt
+          tr -d ':' < certs.txt | tr 'A-Z' 'a-z' \
+            | grep -q "8e2784e429e4272620ee5613ce6d23d2b51c98d30f97c984bde7cd678aafe1a8" \
+            || { echo "APK signature does not come from ci/ci.keystore" >&2; exit 1; }
+
+      - name: Collect artifact
+        id: meta
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -oP 'android:versionName="\K[^"]+' aRDP-app/src/main/AndroidManifest.xml | head -1)
+          CODE=$(grep -oP 'android:versionCode="\K[^"]+' aRDP-app/src/main/AndroidManifest.xml | head -1)
+          OUT_DIR="aRDP-app/build/outputs/apk/release/signed"
+          UNIVERSAL="$OUT_DIR/app-universal-release-signed.apk"
+          if [ ! -f "$UNIVERSAL" ]; then
+            UNIVERSAL="$(ls "$OUT_DIR"/*universal* 2>/dev/null | head -n 1)"
+          fi
+          APK="aRDPfox-${VERSION}-${CODE}.apk"
+          cp "$UNIVERSAL" "$APK"
+          sha256sum "$APK" > "$APK.sha256"
+          {
+            echo "version=$VERSION"
+            echo "code=$CODE"
+            echo "apk=$APK"
+          } >> "$GITHUB_OUTPUT"
+          ls -lh "$APK"
+          cat "$APK.sha256"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: ardpfox-${{ steps.meta.outputs.version }}-${{ github.run_number }}
+          path: |
+            aRDP-app/build/outputs/apk/release/signed/*.apk
+            ${{ steps.meta.outputs.apk }}
+            ${{ steps.meta.outputs.apk }}.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+
+          VERSION="${{ steps.meta.outputs.version }}"
+          CODE="${{ steps.meta.outputs.code }}"
+          APK="${{ steps.meta.outputs.apk }}"
+
+          PRERELEASE=0
+          if [ -n "${INPUT_TAG:-}" ]; then
+            TAG="$INPUT_TAG"
+            ASSET="aRDPfox-${VERSION}-${CODE}.apk"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="$GITHUB_REF_NAME"
+            ASSET="aRDPfox-${VERSION}-${CODE}.apk"
+          else
+            TAG="ci-latest"
+            ASSET="aRDPfox-latest.apk"
+            PRERELEASE=1
+          fi
+
+          cp "$APK" "$ASSET"
+          sha256sum "$ASSET" > "$ASSET.sha256"
+
+          cat > release-notes.md <<EOF
+          aRDPfox automated build.
+
+          - 版本: ${VERSION} (versionCode ${CODE})
+          - 提交: ${GITHUB_SHA}
+          - 签名: 固定 ci/ci.keystore，可直接覆盖安装
+          - SHA-256: \`$(cut -d' ' -f1 "$ASSET.sha256")\`
+
+          下载 APK 后执行 \`adb install -r ${ASSET}\`。
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber
+            gh release edit "$TAG" \
+              --title "aRDPfox ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
+              --notes-file release-notes.md
+          else
+            if [ "$PRERELEASE" = "1" ]; then
+              gh release create "$TAG" "$ASSET" "$ASSET.sha256" \
+                --title "aRDPfox ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
+                --notes-file release-notes.md \
+                --prerelease
+            else
+              gh release create "$TAG" "$ASSET" "$ASSET.sha256" \
+                --title "aRDPfox ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
+                --notes-file release-notes.md
+            fi
+          fi

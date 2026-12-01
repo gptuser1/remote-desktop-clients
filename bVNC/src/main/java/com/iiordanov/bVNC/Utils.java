@@ -102,7 +102,7 @@ public class Utils {
     private final static String TAG = "Utils";
     public static String[] standardPackageNames = {
             "com.iiordanov.bVNC", "com.iiordanov.freebVNC",
-            "com.iiordanov.aRDP", "com.iiordanov.freeaRDP",
+            "com.iiordanov.aRDP", "com.iiordanov.freeaRDP", "com.iiordanov.aRDP.forkbyfox",
             "com.iiordanov.aSPICE", "com.iiordanov.freeaSPICE"
     };
     private static AlertDialog alertDialog;
