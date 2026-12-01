@@ -73,6 +73,17 @@ jobs:
           ./download-prebuilt-dependencies.sh
           ./bVNC/prepare_project.sh --skip-build libs "$ANDROID_HOME"
 
+      - name: Add glyph-cache API to prebuilt FreeRDP
+        run: |
+          set -euo pipefail
+          # The prebuilt deps tarball was cut before the glyph-cache patches, so its
+          # BookmarkBase.PerformanceFlags lacks setGlyphCache() and the build cannot compile.
+          # Apply the Java-only half of the patch: the API exists but the native toggle
+          # (patch 20) is absent, so the option stays inert, which equals its default off state.
+          DEPS="remoteClientLib/jni/libs/deps/FreeRDP"
+          patch -p1 -d "$DEPS" < remoteClientLib/jni/libs/19_freerdp_add_glyph_cache_to_bookmark.patch
+          grep -n "setGlyphCache" "$DEPS/client/Android/Studio/freeRDPCore/src/main/java/com/freerdp/freerdpcore/domain/BookmarkBase.java"
+
       - name: Patch FreeRDP build script for AGP 9
         run: |
           set -euo pipefail
@@ -109,9 +120,12 @@ jobs:
               "$RUNNER_TEMP/aligned.apk"
             echo "Signed: $OUT_DIR/${name}-signed.apk"
           done
-          UNIVERSAL="$OUT_DIR/app-universal-release-signed.apk"
+          UNIVERSAL="$OUT_DIR/app-arm64-v8a-release-signed.apk"
           if [ ! -f "$UNIVERSAL" ]; then
-            UNIVERSAL="$(ls "$OUT_DIR"/*universal* 2>/dev/null | head -n 1)"
+            UNIVERSAL="$OUT_DIR/app-universal-release-signed.apk"
+          fi
+          if [ ! -f "$UNIVERSAL" ]; then
+            UNIVERSAL="$(ls "$OUT_DIR"/*-signed.apk 2>/dev/null | head -n 1)"
           fi
           test -f "$UNIVERSAL"
           "$BUILD_TOOLS/apksigner" verify --print-certs "$UNIVERSAL" | tee certs.txt
@@ -126,9 +140,12 @@ jobs:
           VERSION=$(grep -oP 'android:versionName="\K[^"]+' aRDP-app/src/main/AndroidManifest.xml | head -1)
           CODE=$(grep -oP 'android:versionCode="\K[^"]+' aRDP-app/src/main/AndroidManifest.xml | head -1)
           OUT_DIR="aRDP-app/build/outputs/apk/release/signed"
-          UNIVERSAL="$OUT_DIR/app-universal-release-signed.apk"
+          UNIVERSAL="$OUT_DIR/app-arm64-v8a-release-signed.apk"
           if [ ! -f "$UNIVERSAL" ]; then
-            UNIVERSAL="$(ls "$OUT_DIR"/*universal* 2>/dev/null | head -n 1)"
+            UNIVERSAL="$OUT_DIR/app-universal-release-signed.apk"
+          fi
+          if [ ! -f "$UNIVERSAL" ]; then
+            UNIVERSAL="$(ls "$OUT_DIR"/*-signed.apk 2>/dev/null | head -n 1)"
           fi
           APK="aRDPfox-${VERSION}-${CODE}.apk"
           cp "$UNIVERSAL" "$APK"
