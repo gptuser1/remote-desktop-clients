@@ -71,7 +71,9 @@ jobs:
       - name: Download prebuilt native dependencies
         run: |
           ./download-prebuilt-dependencies.sh
-          ./bVNC/prepare_project.sh --skip-build libs "$ANDROID_HOME"
+          # Use the aRDP target so the script prunes native libs that RDP does not need
+          # (GStreamer, SPICE, VNC) instead of packaging every dependency.
+          ./bVNC/prepare_project.sh --skip-build aRDP "$ANDROID_HOME"
 
       - name: Add glyph-cache API to prebuilt FreeRDP
         run: |
