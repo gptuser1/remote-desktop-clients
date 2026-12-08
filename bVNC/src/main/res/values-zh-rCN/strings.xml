@@ -902,4 +902,13 @@ aSPICE对应的功能如下：
     <string name="connection_add_shortcut">添加到主屏幕</string>
     <string name="shortcut_not_supported">此启动器不支持固定快捷方式。</string>
     <string name="no_browser_available">没有可用的网页浏览器。打开此链接需要浏览器。</string>
+    <string name="wol_title">网络唤醒</string>
+    <string name="wol_mac_address">MAC 地址</string>
+    <string name="wol_broadcast_address">广播地址（默认 255.255.255.255）</string>
+    <string name="wol_test">发送魔术包</string>
+    <string name="wol_invalid_mac">MAC 地址无效</string>
+    <string name="wol_packet_sent">魔术包已发送</string>
+    <string name="wol_packet_failed">无法发送魔术包</string>
+    <string name="wol_waking">正在唤醒 %1$s…</string>
+    <string name="wol_wake">唤醒</string>
 </resources>
