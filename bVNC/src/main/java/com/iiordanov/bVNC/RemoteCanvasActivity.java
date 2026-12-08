@@ -105,6 +105,7 @@ import com.undatech.opaque.util.RemoteToolbar;
 import com.undatech.remoteClientUi.R;
 
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.Objects;
@@ -335,9 +336,8 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
 
         if (connection != null && connection.isReadyForConnection()) {
             handler = new RemoteCanvasHandler(this, canvas, remoteConnection, connection, setModes);
-            Log.d(TAG, "OnCreate - initializing session with a REINIT_SESSION message");
-            handler.sendEmptyMessage(RemoteClientLibConstants.REINIT_SESSION);
             continueConnecting();
+            connectAfterWake(connection);
         } else {
             showConnectionScreenOrExitIfNotReadyForConnecting(connection);
         }
@@ -377,6 +377,77 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
             }
             Utils.justFinish(this);
         }
+    }
+
+    private static final int WAKE_PROBE_TIMEOUT_MS = 1500;
+    private static final int WAKE_POLL_INTERVAL_MS = 3000;
+    private static final int WAKE_MAX_ATTEMPTS = 20;
+    private static final int WAKE_TIMEOUT_MS = 60000;
+
+    private Snackbar wakeSnackbar;
+
+    /**
+     * Probes the host before connecting. If the service port answers, the host
+     * is already awake and the session starts immediately. Otherwise one magic
+     * packet is sent and the probe repeats until it answers or the attempt
+     * budget is exhausted; the connection is attempted either way so failures
+     * surface as normal connection errors instead of a silent timeout.
+     */
+    private void connectAfterWake(Connection connection) {
+        String mac = connection.getMacAddress();
+        if (!WakeOnLan.isValidMac(mac)) {
+            startSession();
+            return;
+        }
+        final String host = connection.getAddress();
+        final int port = connection.getPort();
+        final String broadcast = connection.getWolBroadcast();
+        final String nickname = connection.getNickname();
+
+        new Thread(() -> {
+            if (WakeOnLan.isReachable(host, port, WAKE_PROBE_TIMEOUT_MS)) {
+                runOnUiThread(this::startSession);
+                return;
+            }
+            try {
+                WakeOnLan.send(mac, broadcast, WakeOnLan.DEFAULT_PORT);
+                Log.i(TAG, "Sent magic packet to wake " + nickname);
+            } catch (IOException e) {
+                Log.e(TAG, "Failed to send magic packet", e);
+            }
+            runOnUiThread(() -> {
+                wakeSnackbar = Snackbar.make(canvas,
+                        getString(R.string.wol_waking, nickname), Snackbar.LENGTH_INDEFINITE);
+                wakeSnackbar.show();
+            });
+            final long deadline = System.currentTimeMillis() + WAKE_TIMEOUT_MS;
+            for (int attempt = 1; attempt <= WAKE_MAX_ATTEMPTS; attempt++) {
+                long remaining = deadline - System.currentTimeMillis();
+                if (remaining <= 0) {
+                    break;
+                }
+                try {
+                    Thread.sleep(Math.min(WAKE_POLL_INTERVAL_MS, remaining));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+                if (WakeOnLan.isReachable(host, port, WAKE_PROBE_TIMEOUT_MS)) {
+                    Log.i(TAG, "Host answered after " + attempt + " probe(s)");
+                    break;
+                }
+            }
+            runOnUiThread(this::startSession);
+        }).start();
+    }
+
+    private void startSession() {
+        if (wakeSnackbar != null) {
+            wakeSnackbar.dismiss();
+            wakeSnackbar = null;
+        }
+        Log.d(TAG, "Starting session with a REINIT_SESSION message");
+        handler.sendEmptyMessage(RemoteClientLibConstants.REINIT_SESSION);
     }
 
     @SuppressLint("RtlHardcoded")

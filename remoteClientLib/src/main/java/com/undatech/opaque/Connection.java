@@ -38,6 +38,16 @@ public interface Connection {
 
     void setNickname(String nickname);
 
+    /** MAC address used for Wake-on-LAN, or null when waking is not configured. */
+    String getMacAddress();
+
+    void setMacAddress(String macAddress);
+
+    /** Broadcast address for the magic packet, or null for 255.255.255.255. */
+    String getWolBroadcast();
+
+    void setWolBroadcast(String wolBroadcast);
+
     int getConnectionType();
 
     void setConnectionType(int connectionType);

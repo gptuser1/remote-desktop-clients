@@ -33,7 +33,7 @@ public abstract class AbstractConnectionBean extends com.antlersoft.android.dbim
     public static final String TAG = "AbstractConnectionBean";
 
     public static final String GEN_TABLE_NAME = "CONNECTION_BEAN";
-    public static final int GEN_COUNT = 107;
+    public static final int GEN_COUNT = 109;
 
     // Field constants
     public static final String GEN_FIELD__ID = "_id";
@@ -258,6 +258,10 @@ public abstract class AbstractConnectionBean extends com.antlersoft.android.dbim
     public static final int GEN_ID_SVNCENABLED = 105;
     public static final String GEN_FIELD_KEEPSVNCPASSPHRASE = "KEEPSVNCPASSPHRASE";
     public static final int GEN_ID_KEEPSVNCPASSPHRASE = 106;
+    public static final String GEN_FIELD_MACADDRESS = "MACADDRESS";
+    public static final int GEN_ID_MACADDRESS = 107;
+    public static final String GEN_FIELD_WOLBROADCAST = "WOLBROADCAST";
+    public static final int GEN_ID_WOLBROADCAST = 108;
 
     // SQL Command for creating the table
     public static String GEN_CREATE = "CREATE TABLE CONNECTION_BEAN (" +
@@ -367,7 +371,9 @@ public abstract class AbstractConnectionBean extends com.antlersoft.android.dbim
             "CLIENTAUTHENABLED BOOLEAN," +
             "SVNCPASSPHRASE TEXT," +
             "SVNCENABLED BOOLEAN," +
-            "KEEPSVNCPASSPHRASE BOOLEAN" +
+            "KEEPSVNCPASSPHRASE BOOLEAN," +
+            "MACADDRESS TEXT," +
+            "WOLBROADCAST TEXT" +
             ")";
 
     // Members corresponding to defined fields
@@ -482,6 +488,8 @@ public abstract class AbstractConnectionBean extends com.antlersoft.android.dbim
     private String gen_svncPassphrase;
     private boolean gen_svncEnabled;
     private boolean gen_keepSvncPassphrase = true;
+    private String gen_macAddress;
+    private String gen_wolBroadcast;
 
     /**
      * Marks the connection as a profile not to be persisted to disk. When true, subclasses
@@ -1378,6 +1386,22 @@ public abstract class AbstractConnectionBean extends com.antlersoft.android.dbim
         gen_keepSvncPassphrase = keepSvncPassphrase;
     }
 
+    public String getMacAddress() {
+        return gen_macAddress;
+    }
+
+    public void setMacAddress(String macAddress) {
+        gen_macAddress = macAddress;
+    }
+
+    public String getWolBroadcast() {
+        return gen_wolBroadcast;
+    }
+
+    public void setWolBroadcast(String wolBroadcast) {
+        gen_wolBroadcast = wolBroadcast;
+    }
+
     public android.content.ContentValues Gen_getValues() {
         android.content.ContentValues values = new android.content.ContentValues();
         values.put(GEN_FIELD__ID, Long.toString(this.gen__Id));
@@ -1492,6 +1516,8 @@ public abstract class AbstractConnectionBean extends com.antlersoft.android.dbim
         values.put(GEN_FIELD_SVNCPASSPHRASE, this.gen_svncPassphrase);
         values.put(GEN_FIELD_SVNCENABLED, (this.gen_svncEnabled));
         values.put(GEN_FIELD_KEEPSVNCPASSPHRASE, (this.gen_keepSvncPassphrase));
+        values.put(GEN_FIELD_MACADDRESS, this.gen_macAddress);
+        values.put(GEN_FIELD_WOLBROADCAST, this.gen_wolBroadcast);
 
         return values;
     }
@@ -1620,6 +1646,8 @@ public abstract class AbstractConnectionBean extends com.antlersoft.android.dbim
         result[104] = cursor.getColumnIndex(GEN_FIELD_SVNCPASSPHRASE);
         result[105] = cursor.getColumnIndex(GEN_FIELD_SVNCENABLED);
         result[106] = cursor.getColumnIndex(GEN_FIELD_KEEPSVNCPASSPHRASE);
+        result[107] = cursor.getColumnIndex(GEN_FIELD_MACADDRESS);
+        result[108] = cursor.getColumnIndex(GEN_FIELD_WOLBROADCAST);
 
         return result;
     }
@@ -1953,6 +1981,12 @@ public abstract class AbstractConnectionBean extends com.antlersoft.android.dbim
         if (columnIndices[GEN_ID_KEEPSVNCPASSPHRASE] >= 0 && !cursor.isNull(columnIndices[GEN_ID_KEEPSVNCPASSPHRASE])) {
             gen_keepSvncPassphrase = cursor.getInt(columnIndices[GEN_ID_KEEPSVNCPASSPHRASE]) != 0;
         }
+        if (columnIndices[GEN_ID_MACADDRESS] >= 0 && !cursor.isNull(columnIndices[GEN_ID_MACADDRESS])) {
+            gen_macAddress = cursor.getString(columnIndices[GEN_ID_MACADDRESS]);
+        }
+        if (columnIndices[GEN_ID_WOLBROADCAST] >= 0 && !cursor.isNull(columnIndices[GEN_ID_WOLBROADCAST])) {
+            gen_wolBroadcast = cursor.getString(columnIndices[GEN_ID_WOLBROADCAST]);
+        }
     }
 
     /**
@@ -2073,6 +2107,8 @@ public abstract class AbstractConnectionBean extends com.antlersoft.android.dbim
         gen_svncEnabled = svncEnabled != null && svncEnabled;
         Boolean keepSvncPassphrase = values.getAsBoolean(GEN_FIELD_KEEPSVNCPASSPHRASE);
         gen_keepSvncPassphrase = keepSvncPassphrase == null || keepSvncPassphrase;
+        gen_macAddress = values.getAsString(GEN_FIELD_MACADDRESS);
+        gen_wolBroadcast = values.getAsString(GEN_FIELD_WOLBROADCAST);
     }
 
     private static boolean boolOr(android.content.ContentValues values, String key, boolean defaultValue) {

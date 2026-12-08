@@ -64,6 +64,7 @@ import com.iiordanov.bVNC.Constants;
 import com.iiordanov.bVNC.Database;
 import com.iiordanov.bVNC.ShortcutHelper;
 import com.iiordanov.bVNC.Utils;
+import com.iiordanov.bVNC.WakeOnLan;
 import com.iiordanov.bVNC.dialogs.DefaultSettingsBottomSheet;
 import com.iiordanov.bVNC.dialogs.DiscoveryBottomSheet;
 import com.iiordanov.bVNC.dialogs.GetTextFragment;
@@ -83,6 +84,7 @@ import com.undatech.remoteClientUi.R;
 import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -140,7 +142,15 @@ public class ConnectionGridActivity extends AppCompatActivity implements GetText
             AlertDialog.Builder alertDialogBuilder = new AlertDialog.Builder(ConnectionGridActivity.this);
             String gridItemText = ((TextView) v.findViewById(R.id.grid_item_text)).getText().toString();
             alertDialogBuilder.setTitle(getString(R.string.connection_edit_delete_prompt) + " " + gridItemText + " ?");
+            String runtimeId = ((TextView) v.findViewById(R.id.grid_item_id)).getText().toString();
+            Connection wakeTarget = getConnectionLoader(this).getConnectionsById().get(runtimeId);
+            boolean canWake = wakeTarget != null && WakeOnLan.isValidMac(wakeTarget.getMacAddress());
+            final Connection wakeTargetForMenu = canWake ? wakeTarget : null;
+
             List<CharSequence> options = new ArrayList<>();
+            if (canWake) {
+                options.add(getString(R.string.wol_wake));
+            }
             options.add(getString(R.string.connection_edit));
             options.add(getString(R.string.connection_delete));
             if (shortcutCreationSupported()) {
@@ -149,7 +159,9 @@ public class ConnectionGridActivity extends AppCompatActivity implements GetText
             CharSequence[] cs = options.toArray(new CharSequence[0]);
             alertDialogBuilder.setItems(cs, (dialog, item) -> {
                 String choice = cs[item].toString();
-                if (getString(R.string.connection_edit).equals(choice)) {
+                if (getString(R.string.wol_wake).equals(choice) && wakeTargetForMenu != null) {
+                    wakeConnection(wakeTargetForMenu);
+                } else if (getString(R.string.connection_edit).equals(choice)) {
                     editConnection(v);
                 } else if (getString(R.string.connection_delete).equals(choice)) {
                     deleteConnection(v);
@@ -262,6 +274,24 @@ public class ConnectionGridActivity extends AppCompatActivity implements GetText
 
     private void saveSortOrder(SortOrder order) {
         Utils.setSharedPreferenceString(appContext, Constants.PREF_SORT_ORDER, order.name());
+    }
+
+    /** Sends one magic packet for a host whose MAC address is configured. */
+    private void wakeConnection(Connection connection) {
+        String mac = connection.getMacAddress();
+        String broadcast = connection.getWolBroadcast();
+        new Thread(() -> {
+            String text;
+            try {
+                WakeOnLan.send(mac, broadcast, WakeOnLan.DEFAULT_PORT);
+                text = getString(R.string.wol_packet_sent);
+            } catch (IOException e) {
+                Log.e(TAG, "Failed to send magic packet", e);
+                text = getString(R.string.wol_packet_failed);
+            }
+            final String result = text;
+            runOnUiThread(() -> Snackbar.make(gridView, result, Snackbar.LENGTH_LONG).show());
+        }).start();
     }
 
     private void launchConnection(View v) {
@@ -552,12 +582,6 @@ public class ConnectionGridActivity extends AppCompatActivity implements GetText
         inflater.inflate(R.menu.grid_view_activity_actions, menu);
         MenuItem actionMasterPassword = menu.findItem(R.id.actionMasterPassword);
         actionMasterPassword.setChecked(Utils.querySharedPreferenceBoolean(this, Constants.masterPasswordEnabledTag));
-        // The Morpheusly icon is multicolour; suppress AppCompat's default
-        // textColorPrimary tint so the brand blue/light-blue palette is preserved.
-        MenuItem morpheusly = menu.findItem(R.id.actionMorpheusly);
-        if (morpheusly != null) {
-            MenuItemCompat.setIconTintList(morpheusly, null);
-        }
         CustomClientConfigFileReader configReader = App.getConfigFileReader();
         if (configReader != null) {
             Utils.setMenuItemVisibilityViaConfig(

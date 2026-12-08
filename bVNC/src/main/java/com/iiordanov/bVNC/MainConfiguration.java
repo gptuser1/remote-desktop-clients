@@ -26,6 +26,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
 import android.widget.ToggleButton;
 
 import androidx.annotation.NonNull;
@@ -40,6 +41,7 @@ import com.undatech.remoteClientUi.R;
 
 import net.sqlcipher.database.SQLiteDatabase;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Locale;
@@ -81,6 +83,8 @@ public abstract class MainConfiguration extends AppCompatActivity {
     protected Spinner spinnerScaling;
     protected CheckBox checkboxUseSshPubkey;
     protected LinearLayout layoutAdvancedSettings;
+    protected EditText macAddress;
+    protected EditText wolBroadcast;
 
     @SuppressLint("SetTextI18n")
     public void updateViewFromSelected() {
@@ -127,6 +131,12 @@ public abstract class MainConfiguration extends AppCompatActivity {
         }
         resWidth.setText(Integer.toString(selected.getRdpWidth()));
         resHeight.setText(Integer.toString(selected.getRdpHeight()));
+        if (macAddress != null) {
+            macAddress.setText(selected.getMacAddress());
+        }
+        if (wolBroadcast != null) {
+            wolBroadcast.setText(selected.getWolBroadcast());
+        }
     }
 
     protected void updateSelectedFromView() {
@@ -182,6 +192,12 @@ public abstract class MainConfiguration extends AppCompatActivity {
         } catch (NumberFormatException nfe) {
             debugLogAndPrintStacktrace(nfe);
         }
+        if (macAddress != null) {
+            selected.setMacAddress(macAddress.getText().toString().trim());
+        }
+        if (wolBroadcast != null) {
+            selected.setWolBroadcast(wolBroadcast.getText().toString().trim());
+        }
     }
 
     @Override
@@ -219,6 +235,13 @@ public abstract class MainConfiguration extends AppCompatActivity {
         buttonGeneratePubkey.setOnClickListener(view -> generatePubkey());
         TextView versionAndCode = findViewById(R.id.versionAndCode);
         versionAndCode.setText(Utils.getVersionAndCode(this));
+
+        macAddress = findViewById(R.id.macAddress);
+        wolBroadcast = findViewById(R.id.wolBroadcast);
+        Button buttonTestWakeOnLan = findViewById(R.id.wolTestButton);
+        if (buttonTestWakeOnLan != null) {
+            buttonTestWakeOnLan.setOnClickListener(view -> testWakeOnLan());
+        }
 
         database = ((App) getApplication()).getDatabase();
 
@@ -613,6 +636,31 @@ public abstract class MainConfiguration extends AppCompatActivity {
     protected static void debugLogAndPrintStacktrace(Exception e) {
         Log.d(TAG, "Ignoring Exception: " + e);
         Log.d(TAG, Log.getStackTraceString(e));
+    }
+
+    /**
+     * Sends a single magic packet so the user can verify the MAC and broadcast
+     * address without leaving the editor.
+     */
+    private void testWakeOnLan() {
+        String mac = macAddress == null ? "" : macAddress.getText().toString().trim();
+        if (!WakeOnLan.isValidMac(mac)) {
+            Toast.makeText(this, R.string.wol_invalid_mac, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String broadcast = wolBroadcast == null ? null : wolBroadcast.getText().toString().trim();
+        new Thread(() -> {
+            String message;
+            try {
+                WakeOnLan.send(mac, broadcast, WakeOnLan.DEFAULT_PORT);
+                message = getString(R.string.wol_packet_sent);
+            } catch (IOException e) {
+                Log.e(TAG, "Failed to send magic packet", e);
+                message = getString(R.string.wol_packet_failed);
+            }
+            final String result = message;
+            runOnUiThread(() -> Toast.makeText(this, result, Toast.LENGTH_SHORT).show());
+        }).start();
     }
 
     @SuppressWarnings("SizeReplaceableByIsEmpty")

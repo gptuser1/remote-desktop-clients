@@ -1008,4 +1008,16 @@ Below that is where you configure your connection.
     <string name="disable_battery_optimizations_failed">Could not open battery optimization settings. Disable battery optimization manually in system settings.</string>
     <string name="disable_battery_optimizations_already_done">App is already exempt from battery optimizations.</string>
     <string name="no_browser_available">No web browser is available. A browser is required to open this link.</string>
+
+    <!-- Wake on LAN -->
+    <string name="wol_title">Wake on LAN</string>
+    <string name="wol_mac_address">MAC address</string>
+    <string name="wol_broadcast_address">Broadcast address (default 255.255.255.255)</string>
+    <string name="wol_test">Send magic packet</string>
+    <string name="wol_invalid_mac">Invalid MAC address</string>
+    <string name="wol_packet_sent">Magic packet sent</string>
+    <string name="wol_packet_failed">Could not send magic packet</string>
+    <string name="wol_waking">Waking up %1$s…</string>
+    <string name="wol_wake">Wake</string>
+    <string name="action_morpheusly_menu" translatable="false">Morpheusly</string>
 </resources>
