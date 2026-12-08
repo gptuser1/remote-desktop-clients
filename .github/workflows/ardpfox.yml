@@ -1,12 +1,15 @@
-name: Build aRDPfox APK
+name: Build
 
 # Triggers:
-#   - Manual: Actions -> Build aRDPfox APK -> Run workflow (empty tag updates ci-latest)
-#   - Tag push: git tag v1.0.0 && git push origin v1.0.0 (optional, normally not needed)
+#   1. Manual workflow_dispatch
+#      - with a tag: publish a versioned release to that tag
+#      - without a tag: update the rolling ci-latest prerelease
+#   2. Push of a v* tag: publish a versioned release to that tag
+# Tag precedence: inputs.tag -> GITHUB_REF_NAME -> ci-latest
+# ci-latest is marked as prerelease; explicit tags and v* are full releases
 #
-# Output:
-#   - Published to the ci-latest prerelease by default (overwritten on every run)
-#   - Actions run Artifacts (kept for 30 days)
+# The artifact name is fixed (project-arch-ci-latest) so the download link never
+# changes between builds; the sha256 file sits next to it.
 #
 # Signing uses the fixed ci/ci.keystore in the repo so every build keeps the same
 # signature and can be installed over the previous one.
@@ -15,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag; leave empty to update ci-latest only"
+        description: "Release tag; leave empty to update ci-latest"
         required: false
         default: ""
   push:
@@ -31,7 +34,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build aRDPfox release APK
+    name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -98,7 +101,7 @@ jobs:
           sed -i "s/proguard-android\.txt/proguard-android-optimize.txt/g" "$FREERDP_GRADLE"
           grep -n "getDefaultProguardFile" "$FREERDP_GRADLE"
 
-      - name: Build aRDPfox
+      - name: Build aRDPfox release APK
         run: ./gradlew :aRDP-app:assembleRelease --no-daemon --stacktrace
 
       - name: Sign APKs
@@ -123,15 +126,12 @@ jobs:
               "$RUNNER_TEMP/aligned.apk"
             echo "Signed: $OUT_DIR/${name}-signed.apk"
           done
-          UNIVERSAL="$OUT_DIR/app-arm64-v8a-release-signed.apk"
-          if [ ! -f "$UNIVERSAL" ]; then
-            UNIVERSAL="$OUT_DIR/app-universal-release-signed.apk"
+          ARMV8="$OUT_DIR/app-arm64-v8a-release-signed.apk"
+          if [ ! -f "$ARMV8" ]; then
+            ARMV8="$(ls "$OUT_DIR"/*-signed.apk 2>/dev/null | head -n 1)"
           fi
-          if [ ! -f "$UNIVERSAL" ]; then
-            UNIVERSAL="$(ls "$OUT_DIR"/*-signed.apk 2>/dev/null | head -n 1)"
-          fi
-          test -f "$UNIVERSAL"
-          "$BUILD_TOOLS/apksigner" verify --print-certs "$UNIVERSAL" | tee certs.txt
+          test -f "$ARMV8"
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$ARMV8" | tee certs.txt
           tr -d ':' < certs.txt | tr 'A-Z' 'a-z' \
             | grep -q "8e2784e429e4272620ee5613ce6d23d2b51c98d30f97c984bde7cd678aafe1a8" \
             || { echo "APK signature does not come from ci/ci.keystore" >&2; exit 1; }
@@ -143,87 +143,71 @@ jobs:
           VERSION=$(grep -oP 'android:versionName="\K[^"]+' aRDP-app/src/main/AndroidManifest.xml | head -1)
           CODE=$(grep -oP 'android:versionCode="\K[^"]+' aRDP-app/src/main/AndroidManifest.xml | head -1)
           OUT_DIR="aRDP-app/build/outputs/apk/release/signed"
-          UNIVERSAL="$OUT_DIR/app-arm64-v8a-release-signed.apk"
-          if [ ! -f "$UNIVERSAL" ]; then
-            UNIVERSAL="$OUT_DIR/app-universal-release-signed.apk"
+          APK_SRC="$OUT_DIR/app-arm64-v8a-release-signed.apk"
+          if [ ! -f "$APK_SRC" ]; then
+            APK_SRC="$(ls "$OUT_DIR"/*-signed.apk 2>/dev/null | head -n 1)"
           fi
-          if [ ! -f "$UNIVERSAL" ]; then
-            UNIVERSAL="$(ls "$OUT_DIR"/*-signed.apk 2>/dev/null | head -n 1)"
-          fi
-          APK="aRDPfox-${VERSION}-${CODE}.apk"
-          cp "$UNIVERSAL" "$APK"
-          sha256sum "$APK" > "$APK.sha256"
+          test -f "$APK_SRC"
+          NAME="ardpfox-arm64-v8a-ci-latest.apk"
+          cp "$APK_SRC" "$NAME"
+          sha256sum "$NAME" > "$NAME.sha256"
           {
             echo "version=$VERSION"
             echo "code=$CODE"
-            echo "apk=$APK"
+            echo "name=$NAME"
           } >> "$GITHUB_OUTPUT"
-          ls -lh "$APK"
-          cat "$APK.sha256"
+          ls -lh "$NAME"
+          cat "$NAME.sha256"
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v6
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
         with:
           name: ardpfox-${{ steps.meta.outputs.version }}-${{ github.run_number }}
           path: |
-            aRDP-app/build/outputs/apk/release/signed/*.apk
-            ${{ steps.meta.outputs.apk }}
-            ${{ steps.meta.outputs.apk }}.sha256
+            ${{ steps.meta.outputs.name }}
+            ${{ steps.meta.outputs.name }}.sha256
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish to GitHub Release
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_TAG: ${{ inputs.tag }}
+          NAME: ${{ steps.meta.outputs.name }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          CODE: ${{ steps.meta.outputs.code }}
         run: |
           set -euo pipefail
 
-          VERSION="${{ steps.meta.outputs.version }}"
-          CODE="${{ steps.meta.outputs.code }}"
-          APK="${{ steps.meta.outputs.apk }}"
-
-          PRERELEASE=0
-          if [ -n "${INPUT_TAG:-}" ]; then
+          if [ -n "$INPUT_TAG" ]; then
             TAG="$INPUT_TAG"
-            ASSET="aRDPfox-${VERSION}-${CODE}.apk"
-          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
             TAG="$GITHUB_REF_NAME"
-            ASSET="aRDPfox-${VERSION}-${CODE}.apk"
           else
             TAG="ci-latest"
-            ASSET="aRDPfox-latest.apk"
-            PRERELEASE=1
           fi
 
-          cp "$APK" "$ASSET"
-          sha256sum "$ASSET" > "$ASSET.sha256"
+          if [ "$TAG" = "ci-latest" ]; then
+            PRERELEASE="--prerelease"
+          else
+            PRERELEASE=""
+          fi
 
-          cat > release-notes.md <<EOF
+          NOTES=$(cat <<EOF
           aRDPfox automated build.
 
           - Version: ${VERSION} (versionCode ${CODE})
           - Commit: ${GITHUB_SHA}
+          - ABI: arm64-v8a
           - Signed with the fixed ci/ci.keystore, so it installs over previous builds
-          - SHA-256: \`$(cut -d' ' -f1 "$ASSET.sha256")\`
-
-          Install with: \`adb install -r ${ASSET}\`
+          - Verify with the accompanying .sha256 file
           EOF
+          )
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber
-            gh release edit "$TAG" \
-              --title "aRDPfox ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
-              --notes-file release-notes.md
+            gh release upload "$TAG" "$NAME" "$NAME.sha256" --clobber
+            gh release edit "$TAG" --title "$TAG" --notes "$NOTES" $PRERELEASE
           else
-            if [ "$PRERELEASE" = "1" ]; then
-              gh release create "$TAG" "$ASSET" "$ASSET.sha256" \
-                --title "aRDPfox ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
-                --notes-file release-notes.md \
-                --prerelease
-            else
-              gh release create "$TAG" "$ASSET" "$ASSET.sha256" \
-                --title "aRDPfox ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
-                --notes-file release-notes.md
-            fi
+            gh release create "$TAG" "$NAME" "$NAME.sha256" \
+              --title "$TAG" --notes "$NOTES" $PRERELEASE
           fi
