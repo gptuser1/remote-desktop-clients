@@ -1,4 +1,4 @@
-name: Build
+name: foxbuild
 
 # Triggers:
 #   1. Manual workflow_dispatch
@@ -13,6 +13,10 @@ name: Build
 #
 # Signing uses the fixed ci/ci.keystore in the repo so every build keeps the same
 # signature and can be installed over the previous one.
+#
+# foxbuild: shared publishing workflow. versionCode = 0x000000ff + run_number,
+# derived in the Derive version step and injected into the manifest before build.
+# Do not rename this workflow: run_number is bound to the workflow name.
 
 on:
   workflow_dispatch:
@@ -29,7 +33,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: ardpfox-${{ github.ref }}
+  group: foxbuild-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -41,6 +45,41 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # versionCode = 0x000000ff + run_number (256起，单调不倒退)
+      # versionName = git describe + -ci.<build>，无 tag 时用短 hash 兜底
+      - name: Derive version
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          RUN_NUMBER="${RUN_NUMBER:-1}"
+          VERSION_CODE=$(( 0x000000ff + RUN_NUMBER ))
+          DESC="$(git describe --tags --always --long --abbrev=8 2>/dev/null || echo "nogit")"
+          VERSION_NAME="${DESC}-ci.${RUN_NUMBER}"
+          echo "VERSION_CODE=$VERSION_CODE"
+          echo "VERSION_NAME=$VERSION_NAME"
+          # 本地调试时 GITHUB_ENV 可能不存在，此时只打印不写入
+          if [[ -n "${GITHUB_ENV:-}" ]]; then
+            {
+              echo "VERSION_CODE=$VERSION_CODE"
+              echo "VERSION_NAME=$VERSION_NAME"
+            } >> "$GITHUB_ENV"
+          fi
+
+      # 把派生版本号写进 aRDP-app manifest（覆盖写死的 116500 / v6.5.0）
+      - name: Inject version
+        env:
+          VERSION_CODE: ${{ env.VERSION_CODE }}
+          VERSION_NAME: ${{ env.VERSION_NAME }}
+        run: |
+          set -euo pipefail
+          MF="aRDP-app/src/main/AndroidManifest.xml"
+          sed -i "s/android:versionCode="[0-9]*"/android:versionCode="${VERSION_CODE}"/" "$MF"
+          sed -i "s/android:versionName="[^"]*"/android:versionName="${VERSION_NAME}"/" "$MF"
+          grep -n "android:version" "$MF"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
