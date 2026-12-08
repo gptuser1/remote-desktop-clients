@@ -77,8 +77,8 @@ jobs:
         run: |
           set -euo pipefail
           MF="aRDP-app/src/main/AndroidManifest.xml"
-          sed -i "s/android:versionCode="[0-9]*"/android:versionCode="${VERSION_CODE}"/" "$MF"
-          sed -i "s/android:versionName="[^"]*"/android:versionName="${VERSION_NAME}"/" "$MF"
+          sed -i 's|android:versionCode="[0-9]*"|android:versionCode="'"${VERSION_CODE}"'"|' "$MF"
+          sed -i 's|android:versionName="[^"]*"|android:versionName="'"${VERSION_NAME}"'"|' "$MF"
           grep -n "android:version" "$MF"
 
       - name: Set up JDK 21
